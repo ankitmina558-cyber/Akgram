@@ -29,16 +29,32 @@ import android.widget.Toast;
 public class AkePanel {
   // {label, min, max, default, AkeFx index}  (ranges derived from your screenshot)
   static final Object[][] S = {
-    {"Gain (dB)", 0f, 60f, 24f, 1},
-    {"Loudness Trim", 0f, 20f, 4f, 2},
-    {"Saturation Drive", 0f, 1f, 0.28f, 3},
+    {"Gain (dB)", 0f, 60f, 30f, 1},
+    {"Loudness Trim (dB)", 0f, 20f, 6f, 2},
+    {"Min Loudness (dBFS RMS, 0=off)", -20f, 0f, -6f, 10},
+    {"Clip Drive (density / loudness)", 0.5f, 6f, 2.5f, 15},
+    {"Limiter Ceiling (dB)", -12f, 0f, -0.5f, 8},
+    {"Saturation Drive", 0f, 1f, 0.4f, 3},
     {"Compressor Threshold (dB)", -60f, 0f, -38f, 4},
-    {"Presence EQ (dB)", 0f, 20f, 8f, 5},
-    {"Bass EQ (dB)", 0f, 12f, 3f, 6},
-    {"Treble EQ (dB)", 0f, 20f, 6f, 7},
-    {"Limiter Ceiling (dB)", -12f, 0f, -2f, 8},
-    {"Smooth Noise (halka)", 0f, 10f, 3f, 9},
-    {"Min Loudness (dBFS RMS, 0 = off)", -20f, 0f, -6.5f, 10}
+    {"Compressor Ratio", 1f, 20f, 6f, 14},
+    {"Compressor Attack (ms)", 1f, 50f, 5f, 16},
+    {"Compressor Release (ms)", 20f, 500f, 80f, 17},
+    {"Low Cut / HPF (Hz)", 20f, 300f, 140f, 11},
+    {"Bass EQ (dB) 120Hz", -12f, 12f, 0f, 6},
+    {"Body EQ (dB) heavy 300Hz", -12f, 12f, 4f, 12},
+    {"Mid EQ (dB) 900Hz", -12f, 12f, 9f, 13},
+    {"Presence EQ (dB) 3kHz", -12f, 20f, 1f, 5},
+    {"Treble EQ (dB) 8kHz", -12f, 20f, 2f, 7},
+    {"Smooth Noise (halka)", 0f, 10f, 3f, 9}
+  };
+
+  // presets: {AkeFx index, value, index, value, ...}
+  static final String[] PRESET_NAMES = {"REF MATCH", "MAX LOUD", "CLEAR", "HEAVY"};
+  static final float[][] PRESETS = {
+    {1,30, 2,6, 10,-6, 15,2.5f, 8,-0.5f, 3,0.4f, 11,140, 6,0, 12,4, 13,9, 5,1, 7,2},
+    {1,40, 2,8, 10,-3.5f, 15,4, 8,-0.3f, 3,0.5f, 11,160, 6,-2, 12,3, 13,10, 5,0, 7,2},
+    {1,24, 2,4, 10,-9, 15,1.5f, 8,-2, 3,0.2f, 11,100, 6,2, 12,0, 13,3, 5,6, 7,5},
+    {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,8, 12,8, 13,5, 5,0, 7,0}
   };
 
   static Context app;
@@ -96,7 +112,7 @@ public class AkePanel {
       return;
     }
     wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
-    sp = app.getSharedPreferences("akefx", 0);
+    sp = app.getSharedPreferences("akefx3", 0);
     on = sp.getBoolean("on", true);
     AkeFx.set(AkeFx.ENABLED, on ? 1 : 0);
     for (Object[] s : S) AkeFx.set((Integer) s[4], sp.getFloat("p" + s[4], (Float) s[3]));
@@ -170,6 +186,28 @@ public class AkePanel {
       }
     });
     root.addView(tog);
+
+    LinearLayout row = new LinearLayout(app);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    for (int k = 0; k < PRESET_NAMES.length; k++) {
+      final float[] pv = PRESETS[k];
+      Button pb = new Button(app);
+      pb.setText(PRESET_NAMES[k]);
+      pb.setTextSize(11);
+      pb.setTextColor(Color.WHITE);
+      pb.setBackground(box(0xFF1A2A3A, 0xFF00D8FF, 12));
+      pb.setOnClickListener(new View.OnClickListener() {
+        public void onClick(View v) {
+          SharedPreferences.Editor ed = sp.edit();
+          for (int j = 0; j + 1 < pv.length; j += 2) { AkeFx.set((int) pv[j], pv[j + 1]); ed.putFloat("p" + (int) pv[j], pv[j + 1]); }
+          ed.apply();
+          hidePanelOnly();
+          showPanel();
+        }
+      });
+      row.addView(pb, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+    root.addView(row);
 
     LinearLayout list = new LinearLayout(app);
     list.setOrientation(LinearLayout.VERTICAL);
