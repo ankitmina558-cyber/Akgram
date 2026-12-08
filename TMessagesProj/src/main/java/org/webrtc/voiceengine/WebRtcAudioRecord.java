@@ -193,6 +193,14 @@ public class WebRtcAudioRecord {
               byteBuffer.putShort(a * 2, (short) mixed);
             }
           }
+          // ===== AKEGRAM EDIT 1/4: live voice booster (mic only, mono) =====
+          if (captureType != 1 && requestedChannels == 1 && !microphoneMute) {
+            try {
+              org.akegram.AkeFx.process(byteBuffer, bytesRead);
+            } catch (Throwable ignored) {
+            }
+          }
+          // ===== END AKEGRAM EDIT 1/4 =====
           // It's possible we've been shut down during the read, and stopRecording() tried and
           // failed to join this thread. To be a bit safer, try to avoid calling any native methods
           // in case they've been unregistered after stopRecording() returned.
@@ -279,6 +287,12 @@ public class WebRtcAudioRecord {
     }
     requestedSampleRate = sampleRate;
     requestedChannels = channels;
+    // ===== AKEGRAM EDIT 2/4: tell the booster the sample rate =====
+    try {
+      org.akegram.AkeFx.setSampleRate(sampleRate);
+    } catch (Throwable ignored) {
+    }
+    // ===== END AKEGRAM EDIT 2/4 =====
     Logging.d(TAG, "initRecording(sampleRate=" + sampleRate + ", channels=" + channels + ")");
     if (audioRecord != null) {
       reportWebRtcAudioRecordInitError("InitRecording called twice without StopRecording.");
@@ -435,6 +449,14 @@ public class WebRtcAudioRecord {
       reportWebRtcAudioRecordStartError(AudioRecordStartErrorCode.AUDIO_RECORD_START_STATE_MISMATCH, "AudioRecord.startRecording failed - incorrect state :" + audioRecord.getRecordingState());
       return false;
     }
+    // ===== AKEGRAM EDIT 3/4: show the floating voice bar when the mic starts =====
+    if (captureType != 1) {
+      try {
+        org.akegram.AkePanel.show(org.telegram.messenger.ApplicationLoader.applicationContext);
+      } catch (Throwable ignored) {
+      }
+    }
+    // ===== END AKEGRAM EDIT 3/4 =====
     audioThread = new AudioRecordThread("AudioRecordJavaThread");
     audioThread.start();
     return true;
@@ -449,6 +471,14 @@ public class WebRtcAudioRecord {
       WebRtcAudioUtils.logAudioState(TAG);
     }
     audioThread = null;
+    // ===== AKEGRAM EDIT 4/4: hide the floating voice bar when the mic stops =====
+    if (captureType != 1) {
+      try {
+        org.akegram.AkePanel.hide();
+      } catch (Throwable ignored) {
+      }
+    }
+    // ===== END AKEGRAM EDIT 4/4 =====
     if (effects != null) {
       effects.release();
     }
@@ -549,4 +579,4 @@ public class WebRtcAudioRecord {
       errorCallback.onWebRtcAudioRecordError(errorMessage);
     }
   }
-}
+        }
