@@ -30,6 +30,9 @@ public class AkePanel {
   // {label, min, max, default, AkeFx index}  (ranges derived from your screenshot)
   static final Object[][] S = {
     {"Gain (dB)", 0f, 60f, 30f, 1},
+    {"Noise Gate Threshold (dBFS) - raise if hiss when silent", -80f, -20f, -45f, 18},
+    {"Noise Gate Depth (dB)", 0f, 80f, 50f, 19},
+    {"Noise Gate Hold (ms)", 0f, 800f, 250f, 20},
     {"Loudness Trim (dB)", 0f, 20f, 6f, 2},
     {"Min Loudness (dBFS RMS, 0=off)", -20f, 0f, -6f, 10},
     {"Clip Drive (density / loudness)", 0.5f, 6f, 2.5f, 15},
@@ -45,16 +48,22 @@ public class AkePanel {
     {"Mid EQ (dB) 900Hz", -12f, 12f, 9f, 13},
     {"Presence EQ (dB) 3kHz", -12f, 20f, 1f, 5},
     {"Treble EQ (dB) 8kHz", -12f, 20f, 2f, 7},
-    {"Smooth Noise (halka)", 0f, 10f, 3f, 9}
+    {"Gate Smooth (halka)", 0f, 10f, 3f, 9},
+    {"Echo Mix", 0f, 1.5f, 0.5f, 22},
+    {"Echo Delay (ms)", 40f, 800f, 220f, 23},
+    {"Echo Feedback", 0f, 0.9f, 0.35f, 24},
+    {"Echo Volume Boost (dB)", 0f, 24f, 0f, 25}
   };
 
   // presets: {AkeFx index, value, index, value, ...}
-  static final String[] PRESET_NAMES = {"REF MATCH", "MAX LOUD", "CLEAR", "HEAVY"};
+  static final String[] PRESET_NAMES = {"REF MATCH", "MAX LOUD", "CLEAR", "HEAVY", "ECHO BASS", "ULTRA"};
   static final float[][] PRESETS = {
-    {1,30, 2,6, 10,-6, 15,2.5f, 8,-0.5f, 3,0.4f, 11,140, 6,0, 12,4, 13,9, 5,1, 7,2},
-    {1,40, 2,8, 10,-3.5f, 15,4, 8,-0.3f, 3,0.5f, 11,160, 6,-2, 12,3, 13,10, 5,0, 7,2},
-    {1,24, 2,4, 10,-9, 15,1.5f, 8,-2, 3,0.2f, 11,100, 6,2, 12,0, 13,3, 5,6, 7,5},
-    {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,8, 12,8, 13,5, 5,0, 7,0}
+    {1,30, 2,6, 10,-6, 15,2.5f, 8,-0.5f, 3,0.4f, 11,140, 6,0, 12,4, 13,9, 5,1, 7,2, 21,0},
+    {1,40, 2,8, 10,-3.5f, 15,4, 8,-0.3f, 3,0.5f, 11,160, 6,-2, 12,3, 13,10, 5,0, 7,2, 21,0},
+    {1,24, 2,4, 10,-9, 15,1.5f, 8,-2, 3,0.2f, 11,100, 6,2, 12,0, 13,3, 5,6, 7,5, 21,0},
+    {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,8, 12,8, 13,5, 5,0, 7,0, 21,0},
+    {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,10, 12,8, 13,5, 5,0, 7,0, 21,1, 22,0.7f, 23,260, 24,0.45f, 25,3},
+    {1,50, 2,10, 10,-3, 15,5, 8,-0.2f, 3,0.6f, 11,150, 6,0, 12,4, 13,10, 5,0, 7,2, 14,10, 21,0}
   };
 
   static Context app;
@@ -116,6 +125,7 @@ public class AkePanel {
     on = sp.getBoolean("on", true);
     AkeFx.set(AkeFx.ENABLED, on ? 1 : 0);
     for (Object[] s : S) AkeFx.set((Integer) s[4], sp.getFloat("p" + s[4], (Float) s[3]));
+    AkeFx.set(AkeFx.ECHO_ON, sp.getFloat("p21", 0f));
     addBubble();
   }
 
@@ -187,9 +197,40 @@ public class AkePanel {
     });
     root.addView(tog);
 
-    LinearLayout row = new LinearLayout(app);
-    row.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout vrow = new LinearLayout(app);
+    vrow.setOrientation(LinearLayout.HORIZONTAL);
+    Button vm = new Button(app);
+    vm.setText("VOL -");
+    vm.setTextColor(Color.WHITE);
+    vm.setBackground(box(0xFF1A2A3A, 0xFFFFA500, 12));
+    vm.setOnClickListener(new View.OnClickListener() {
+      public void onClick(View v) { bumpGain(-3f); }
+    });
+    vrow.addView(vm, new LinearLayout.LayoutParams(0, -2, 1f));
+    Button vp = new Button(app);
+    vp.setText("VOL +");
+    vp.setTextColor(Color.WHITE);
+    vp.setBackground(box(0xFF1A2A3A, 0xFFFFA500, 12));
+    vp.setOnClickListener(new View.OnClickListener() {
+      public void onClick(View v) { bumpGain(3f); }
+    });
+    vrow.addView(vp, new LinearLayout.LayoutParams(0, -2, 1f));
+    final Button echo = new Button(app);
+    styleEcho(echo);
+    echo.setOnClickListener(new View.OnClickListener() {
+      public void onClick(View v) {
+        boolean e = AkeFx.P[AkeFx.ECHO_ON] < 0.5f;
+        AkeFx.set(AkeFx.ECHO_ON, e ? 1 : 0);
+        sp.edit().putFloat("p21", e ? 1 : 0).apply();
+        styleEcho(echo);
+      }
+    });
+    vrow.addView(echo, new LinearLayout.LayoutParams(0, -2, 1.4f));
+    root.addView(vrow);
+
+    LinearLayout row = null;
     for (int k = 0; k < PRESET_NAMES.length; k++) {
+      if (k % 3 == 0) { row = new LinearLayout(app); row.setOrientation(LinearLayout.HORIZONTAL); root.addView(row); }
       final float[] pv = PRESETS[k];
       Button pb = new Button(app);
       pb.setText(PRESET_NAMES[k]);
@@ -207,7 +248,6 @@ public class AkePanel {
       });
       row.addView(pb, new LinearLayout.LayoutParams(0, -2, 1f));
     }
-    root.addView(row);
 
     LinearLayout list = new LinearLayout(app);
     list.setOrientation(LinearLayout.VERTICAL);
@@ -256,6 +296,21 @@ public class AkePanel {
     p.gravity = Gravity.CENTER;
     panel = root;
     wm.addView(root, p);
+  }
+
+  static void styleEcho(Button b) {
+    boolean e = AkeFx.P[AkeFx.ECHO_ON] > 0.5f;
+    b.setText("ECHO: " + (e ? "ON" : "OFF"));
+    b.setTextColor(Color.WHITE);
+    b.setBackground(box(e ? 0xFF6A1B9A : 0xFF444444, e ? 0xFFD05CFF : 0xFF888888, 12));
+  }
+
+  static void bumpGain(float d) {
+    float g = Math.max(0f, Math.min(60f, AkeFx.P[AkeFx.GAIN] + d));
+    AkeFx.set(AkeFx.GAIN, g);
+    sp.edit().putFloat("p1", g).apply();
+    hidePanelOnly();
+    showPanel();
   }
 
   static void hidePanelOnly() {
