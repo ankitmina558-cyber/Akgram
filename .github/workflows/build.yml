@@ -21,18 +21,24 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/node_modules || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc || true
           df -h /
 
       - name: Install tools and NDK
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build yasm nasm cmake make autoconf automake libtool pkg-config perl git
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          NDK_VER=$(grep -rhoP 'ndkVersion\s*[=]?\s*"\K[0-9.]+' TMessagesProj/build.gradle build.gradle 2>/dev/null | head -1)
+          SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          $SDKM --licenses < <(yes) > /dev/null 2>&1 || true
+          NDK_VER=$(grep -rhoP 'ndkVersion\s*[=]?\s*"\K[0-9.]+' TMessagesProj/build.gradle build.gradle 2>/dev/null | head -1 || true)
           echo "NDK version found: $NDK_VER"
           if [ -n "$NDK_VER" ]; then
-            yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK_VER" > /dev/null
+            $SDKM "ndk;$NDK_VER" < <(yes) > /dev/null 2>&1 || true
+            if [ ! -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
+              echo "NDK install failed: $ANDROID_HOME/ndk/$NDK_VER not found"
+              ls "$ANDROID_HOME/ndk" || true
+              exit 1
+            fi
             echo "NDK=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
             echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
           else
@@ -44,7 +50,6 @@ jobs:
         run: |
           if [ -f API_KEYS ]; then echo "API_KEYS found"; else echo "API_KEYS MISSING"; fi
           sed -i 's/-XX:MaxPermSize=[0-9a-zA-Z]*//g' gradle.properties || true
-          grep jvmargs gradle.properties || true
 
       - name: Build native libs
         working-directory: TMessagesProj/jni
@@ -60,7 +65,7 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          TASK=$(./gradlew --no-daemon tasks --all -q 2>/dev/null | grep -oE '^[a-zA-Z:]*assemble[A-Za-z]*Debug' | grep -i afat | head -1)
+          TASK=$(./gradlew --no-daemon tasks --all -q 2>/dev/null | grep -oE '^[A-Za-z0-9_:]*assemble[A-Za-z0-9]*Debug' | grep -i afat | head -1 || true)
           if [ -z "$TASK" ]; then TASK=assembleDebug; fi
           echo "Building task: $TASK"
           ./gradlew --no-daemon --stacktrace "$TASK"
