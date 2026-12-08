@@ -4,9 +4,10 @@ import java.nio.ByteBuffer;
 
 /** Akegram live mic chain (pure Java): HPF -> NoiseSmooth -> Gain -> EQ -> Saturation -> Comp -> Trim -> MinLoudness -> Limiter */
 public final class AkeFx {
-  public static final int ENABLED = 0, GAIN = 1, TRIM = 2, SAT = 3, COMP_TH = 4, PRESENCE = 5, BASS = 6, TREBLE = 7, LIMIT = 8, NOISE = 9, MIN_LOUD = 10, N = 11;
+  public static final int ENABLED = 0, GAIN = 1, TRIM = 2, SAT = 3, COMP_TH = 4, PRESENCE = 5, BASS = 6, TREBLE = 7, LIMIT = 8, NOISE = 9, MIN_LOUD = 10,
+      HPF = 11, BODY = 12, MID = 13, RATIO = 14, CLIP = 15, ATTACK = 16, RELEASE = 17, N = 18;
   // defaults = your screenshot values (+ Min Loudness guard, dBFS RMS, 0 = off)
-  public static final float[] P = {1, 24, 4, 0.28f, -38, 8, 3, 6, -2, 3, -6.5f};
+  public static final float[] P = {1, 30, 6, 0.4f, -38, 1, 0, 2, -0.5f, 3, -6, 140, 4, 9, 6, 2.5f, 5, 80};
 
   public static void set(int i, float v) { if (i >= 0 && i < N) P[i] = v; }
 
@@ -34,13 +35,13 @@ public final class AkeFx {
   }
 
   private static double fs = 48000;
-  private static final Biquad hp = new Biquad(), bass = new Biquad(), pres = new Biquad(), treb = new Biquad();
-  private static float lBass = -999, lPres = -999, lTreb = -999;
+  private static final Biquad hp = new Biquad(), bass = new Biquad(), pres = new Biquad(), treb = new Biquad(), body = new Biquad(), mid = new Biquad();
+  private static float lBass = -999, lPres = -999, lTreb = -999, lBody = -999, lMid = -999, lHpf = -999;
   private static double envC, grC = 1, envN, gN = 1, rms2, gFloor = 1, gLim = 1;
-  static { hp.hpf(48000, 80); }
+  
 
   public static void setSampleRate(int sr) {
-    if (sr > 0 && sr != fs) { fs = sr; hp.hpf(fs, 80); lBass = lPres = lTreb = -999; }
+    if (sr > 0 && sr != fs) { fs = sr; lBass = lPres = lTreb = lBody = lMid = lHpf = -999; }
   }
 
   private static double db2lin(double d) { return Math.pow(10, d / 20); }
@@ -51,19 +52,22 @@ public final class AkeFx {
     if (P[ENABLED] < 0.5f) return;
     final int n = bytes / 2;
     final double gain = db2lin(P[GAIN]), trim = db2lin(P[TRIM]), sat = P[SAT], th = P[COMP_TH], ceil = db2lin(P[LIMIT]);
-    final float bs = P[BASS], pr = P[PRESENCE], tr = P[TREBLE], minL = P[MIN_LOUD];
+    final float bs = P[BASS], pr = P[PRESENCE], tr = P[TREBLE], minL = P[MIN_LOUD], hf = P[HPF], bd = P[BODY], md = P[MID];
     final double ns = P[NOISE];
     if (bs != lBass) { bass.shelf(fs, 120, bs, false); lBass = bs; }
     if (pr != lPres) { pres.peak(fs, 3000, 0.9, pr); lPres = pr; }
-    if (tr != lTreb) { treb.shelf(fs, 8000, tr, true); lTreb = tr; }
-    final double aA = coef(5), aR = coef(80), nA = coef(5), nR = coef(120), fA = coef(1500), fR = coef(300), lR = coef(60), rmsA = coef(400);
-    final double ratio = 4, gateTh = db2lin(-52), maxAtt = db2lin(-1.8 * ns), floorGate = db2lin(-55);
+    if (tr != lTreb) { treb.shelf(fs, Math.min(8000, fs * 0.4), tr, true); lTreb = tr; }
+    if (bd != lBody) { body.peak(fs, 300, 0.8, bd); lBody = bd; }
+    if (md != lMid) { mid.peak(fs, 900, 0.8, md); lMid = md; }
+    if (hf != lHpf) { hp.hpf(fs, hf); lHpf = hf; }
+    final double aA = coef(P[ATTACK]), aR = coef(P[RELEASE]), nA = coef(5), nR = coef(120), fA = coef(1500), fR = coef(300), lR = coef(60), rmsA = coef(400);
+    final double ratio = Math.max(1, P[RATIO]), clipDrive = Math.max(0.5, P[CLIP]), gateTh = db2lin(-52), maxAtt = db2lin(-1.8 * ns), floorGate = db2lin(-55);
     final double target = minL < 0 ? db2lin(minL) : 0;
     for (int i = 0; i < n; i++) {
       double x = hp.run(b.getShort(i * 2) / 32768.0);
       double a = Math.abs(x); envN = a > envN ? nA * envN + (1 - nA) * a : nR * envN + (1 - nR) * a;
       double gT = envN < gateTh ? maxAtt : 1.0; gN = 0.999 * gN + 0.001 * gT; x *= gN;           // Smooth Noise (only very quiet noise)
-      x *= gain; x = bass.run(x); x = pres.run(x); x = treb.run(x);
+      x *= gain; x = bass.run(x); x = body.run(x); x = mid.run(x); x = pres.run(x); x = treb.run(x);
       if (sat > 0) { double d = 1 + 5 * sat; x = (1 - sat) * x + sat * Math.tanh(d * x); }       // Saturation
       double lv = Math.abs(x); envC = lv > envC ? aA * envC + (1 - aA) * lv : aR * envC + (1 - aR) * lv;
       double ed = 20 * Math.log10(envC + 1e-9), g = 1.0;
@@ -71,12 +75,12 @@ public final class AkeFx {
       grC = g < grC ? 0.9 * grC + 0.1 * g : 0.9995 * grC + 0.0005 * g; x *= grC * trim;
       rms2 = rmsA * rms2 + (1 - rmsA) * x * x; double rms = Math.sqrt(rms2);                     // Min Loudness guard
       if (target > 0 && rms > floorGate) {
-        double want = target / (rms + 1e-9); want = want < 1 ? 1 : (want > 8 ? 8 : want);
+        double want = target / (rms + 1e-9); want = want < 1 ? 1 : (want > 16 ? 16 : want);
         gFloor = want > gFloor ? fA * gFloor + (1 - fA) * want : fR * gFloor + (1 - fR) * want;
       }
       x *= gFloor;
       double p = Math.abs(x) / (ceil * 2), gl = p > 1 ? 1 / p : 1; gLim = gl < gLim ? gl : lR * gLim + (1 - lR) * gl;
-      x *= gLim; x = ceil * Math.tanh(x / ceil * 1.6);                                            // Limiter + soft clip
+      x *= gLim; x = ceil * Math.tanh(x / ceil * clipDrive);                                            // Limiter + soft clip
       int v = (int) (x * 32767.0); b.putShort(i * 2, (short) (v > 32767 ? 32767 : (v < -32768 ? -32768 : v)));
     }
   }
