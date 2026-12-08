@@ -28,15 +28,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build yasm nasm cmake make autoconf automake libtool pkg-config perl git
-          SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
-          $SDKM --licenses < <(yes) > /dev/null 2>&1 || true
+          mkdir -p $ANDROID_HOME/licenses
+          echo -e "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > $ANDROID_HOME/licenses/android-sdk-license
+          echo -e "\n84831b9409646a918e30573bab4c9c91346d8abd" > $ANDROID_HOME/licenses/android-sdk-preview-license
           NDK_VER=$(grep -rhoP 'ndkVersion\s*[=]?\s*"\K[0-9.]+' TMessagesProj/build.gradle build.gradle 2>/dev/null | head -1 || true)
           echo "NDK version found: $NDK_VER"
           if [ -n "$NDK_VER" ]; then
-            $SDKM "ndk;$NDK_VER" < <(yes) > /dev/null 2>&1 || true
+            JAVA_HOME=$JAVA_HOME_17_X64 $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" || true
             if [ ! -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
-              echo "NDK install failed: $ANDROID_HOME/ndk/$NDK_VER not found"
-              ls "$ANDROID_HOME/ndk" || true
+              echo "NDK install failed. Available:"; ls "$ANDROID_HOME/ndk" || true
               exit 1
             fi
             echo "NDK=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
