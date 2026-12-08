@@ -51,6 +51,13 @@ jobs:
           if [ -f API_KEYS ]; then echo "API_KEYS found"; else echo "API_KEYS MISSING"; fi
           sed -i 's/-XX:MaxPermSize=[0-9a-zA-Z]*//g' gradle.properties || true
 
+      - name: Akegram patch - turn off WebRTC AGC
+        run: |
+          F=TMessagesProj/jni/voip/tgcalls/group/GroupInstanceCustomImpl.cpp
+          sed -i 's|audioOptions.noise_suppression = true;|audioOptions.noise_suppression = true;\n            audioOptions.auto_gain_control = false;|' "$F"
+          echo "--- patched lines:"
+          grep -n "auto_gain_control" "$F"
+
       - name: Build native libs
         working-directory: TMessagesProj/jni
         run: |
