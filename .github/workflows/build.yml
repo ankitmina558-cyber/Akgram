@@ -9,29 +9,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - name: Install ninja and NDK
+
+      - name: Install tools and NDK
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build
+          sudo apt-get update
+          sudo apt-get install -y ninja-build yasm nasm cmake make autoconf automake libtool pkg-config perl git
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           NDK_VER=$(grep -rhoP 'ndkVersion\s*[=]?\s*"\K[0-9.]+' TMessagesProj/build.gradle build.gradle 2>/dev/null | head -1)
-          if [ -n "$NDK_VER" ]; then yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK_VER" >/dev/null; echo "NDK=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV; else echo "NDK=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV; fi
+          echo "NDK version found: $NDK_VER"
+          if [ -n "$NDK_VER" ]; then
+            yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK_VER" > /dev/null
+            echo "NDK=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+          else
+            echo "NDK=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          fi
           echo "NINJA_PATH=$(which ninja)" >> $GITHUB_ENV
+
       - name: Build native libs
         working-directory: TMessagesProj/jni
         run: |
           for s in build_libvpx_clang.sh build_ffmpeg_clang.sh patch_ffmpeg.sh patch_boringssl.sh build_boringssl.sh; do
-            if [ -f "$s" ]; then chmod +x "$s" && ./"$s"; fi
+            if [ -f "$s" ]; then
+              echo "=== running $s ==="
+              chmod +x "$s"
+              ./"$s"
+            fi
           done
+
       - name: Build APK
         run: |
           chmod +x gradlew
           ./gradlew assembleAfatDebug || ./gradlew assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
           name: Akegram-apk
