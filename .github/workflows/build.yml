@@ -13,11 +13,16 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 11
 
       - uses: actions/setup-go@v5
         with:
           go-version: stable
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/node_modules || true
+          df -h /
 
       - name: Install tools and NDK
         run: |
@@ -29,10 +34,17 @@ jobs:
           if [ -n "$NDK_VER" ]; then
             yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$NDK_VER" > /dev/null
             echo "NDK=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VER" >> $GITHUB_ENV
           else
             echo "NDK=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
           fi
           echo "NINJA_PATH=$(which ninja)" >> $GITHUB_ENV
+
+      - name: Check API_KEYS exists
+        run: |
+          if [ -f API_KEYS ]; then echo "API_KEYS found"; else echo "API_KEYS MISSING"; fi
+          sed -i 's/-XX:MaxPermSize=[0-9a-zA-Z]*//g' gradle.properties || true
+          grep jvmargs gradle.properties || true
 
       - name: Build native libs
         working-directory: TMessagesProj/jni
@@ -48,9 +60,16 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleAfatDebug || ./gradlew assembleDebug
+          TASK=$(./gradlew --no-daemon tasks --all -q 2>/dev/null | grep -oE '^[a-zA-Z:]*assemble[A-Za-z]*Debug' | grep -i afat | head -1)
+          if [ -z "$TASK" ]; then TASK=assembleDebug; fi
+          echo "Building task: $TASK"
+          ./gradlew --no-daemon --stacktrace "$TASK"
+
+      - name: Show APKs
+        run: find . -name "*.apk" -print
 
       - uses: actions/upload-artifact@v4
         with:
           name: Akegram-apk
           path: "**/build/outputs/apk/**/*.apk"
+          if-no-files-found: error
