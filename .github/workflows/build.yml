@@ -51,12 +51,15 @@ jobs:
           if [ -f API_KEYS ]; then echo "API_KEYS found"; else echo "API_KEYS MISSING"; fi
           sed -i 's/-XX:MaxPermSize=[0-9a-zA-Z]*//g' gradle.properties || true
 
-      - name: Akegram patch - turn off WebRTC AGC
+      - name: Akegram patch - turn off WebRTC AGC / noise suppression / RNNoise
         run: |
           F=TMessagesProj/jni/voip/tgcalls/group/GroupInstanceCustomImpl.cpp
-          sed -i 's|audioOptions.noise_suppression = true;|audioOptions.noise_suppression = true;\n            audioOptions.auto_gain_control = false;|' "$F"
+          # 1) outgoing audio options: AGC off, built-in noise suppression off (so nonstop noise/bass is not removed)
+          sed -i 's|audioOptions.noise_suppression = true;|audioOptions.noise_suppression = false;\n            audioOptions.auto_gain_control = false;|' "$F"
+          # 2) RNNoise (tgcalls' own noise remover) off
+          sed -i 's|std::make_shared<NoiseSuppressionConfiguration>(descriptor.initialEnableNoiseSuppression)|std::make_shared<NoiseSuppressionConfiguration>(false)|' "$F"
           echo "--- patched lines:"
-          grep -n "auto_gain_control" "$F"
+          grep -n "auto_gain_control\|noise_suppression = false\|NoiseSuppressionConfiguration>(false)" "$F"
 
       - name: Build native libs
         working-directory: TMessagesProj/jni
