@@ -6,9 +6,10 @@ import java.nio.ByteBuffer;
 public final class AkeFx {
   public static final int ENABLED = 0, GAIN = 1, TRIM = 2, SAT = 3, COMP_TH = 4, PRESENCE = 5, BASS = 6, TREBLE = 7, LIMIT = 8, NOISE = 9, MIN_LOUD = 10,
       HPF = 11, BODY = 12, MID = 13, RATIO = 14, CLIP = 15, ATTACK = 16, RELEASE = 17,
-      GATE_TH = 18, GATE_DEPTH = 19, GATE_HOLD = 20, ECHO_ON = 21, ECHO_MIX = 22, ECHO_DELAY = 23, ECHO_FB = 24, ECHO_VOL = 25, N = 26;
+      GATE_TH = 18, GATE_DEPTH = 19, GATE_HOLD = 20, ECHO_ON = 21, ECHO_MIX = 22, ECHO_DELAY = 23, ECHO_FB = 24, ECHO_VOL = 25,
+      BED_ON = 26, BED_BASS = 27, BED_FREQ = 28, BED_NOISE = 29, N = 30;
   // defaults = your screenshot values (+ Min Loudness guard, dBFS RMS, 0 = off)
-  public static final float[] P = {1, 30, 6, 0.4f, -38, 1, 0, 2, -0.5f, 3, -6, 140, 4, 9, 6, 2.5f, 5, 80, -45, 50, 250, 0, 0.5f, 220, 0.35f, 0};
+  public static final float[] P = {1, 30, 6, 0.4f, -38, 1, 0, 2, -0.5f, 3, -6, 140, 4, 9, 6, 2.5f, 5, 80, -45, 50, 250, 0, 0.5f, 220, 0.35f, 0, 0, -8, 55, -14};
 
   public static void set(int i, float v) { if (i >= 0 && i < N) P[i] = v; }
 
@@ -40,6 +41,7 @@ public final class AkeFx {
   private static float lBass = -999, lPres = -999, lTreb = -999, lBody = -999, lMid = -999, lHpf = -999;
   private static double envC, grC = 1, rms2, gFloor = 1, gLim = 1, gateEnv, gateGain = 1;
   private static int holdCnt, wr;
+  private static double bedPhase, bedNoiseLp; private static long bedRnd = 88172645463325252L;
   private static final int EB = 96000;
   private static final float[] eb = new float[EB];
   
@@ -67,6 +69,8 @@ public final class AkeFx {
     final double aA = coef(P[ATTACK]), aR = coef(P[RELEASE]), nA = coef(5), nR = coef(120), fA = coef(1500), fR = coef(300), lR = coef(60), rmsA = coef(400);
     final double gThr = db2lin(P[GATE_TH]), gDepth = db2lin(-P[GATE_DEPTH]), gA = coef(3), gR = coef(40 + 30 * P[NOISE]), gEnvR = coef(20);
     final int holdSamples = (int) (P[GATE_HOLD] * 0.001 * fs);
+    final boolean bedOn = P[BED_ON] > 0.5f;
+    final double bedBass = db2lin(P[BED_BASS]), bedNoise = db2lin(P[BED_NOISE]), bedInc = 2 * Math.PI * P[BED_FREQ] / fs;
     final boolean echoOn = P[ECHO_ON] > 0.5f;
     final int dly = Math.max(1, Math.min(EB - 1, (int) (P[ECHO_DELAY] * 0.001 * fs)));
     final double eMix = P[ECHO_MIX] * db2lin(P[ECHO_VOL]), eFb = Math.min(0.92, P[ECHO_FB]);
@@ -99,7 +103,17 @@ public final class AkeFx {
       }
       x *= gFloor;
       double p = Math.abs(x) / (ceil * 2), gl = p > 1 ? 1 / p : 1; gLim = gl < gLim ? gl : lR * gLim + (1 - lR) * gl;
-      x *= gLim; x = ceil * Math.tanh(x / ceil * clipDrive);                                            // Limiter + soft clip
+      x *= gLim;
+      if (bedOn) {                                                                                 // BATTLE bed: constant bass + heavy noise, NOT gated, NOT ducked by your voice
+        bedPhase += bedInc; if (bedPhase > 6.283185307179586) bedPhase -= 6.283185307179586;
+        double sn = Math.sin(bedPhase) + 0.5 * Math.sin(2 * bedPhase);
+        double bass = Math.tanh(2.5 * sn) * bedBass;
+        bedRnd ^= bedRnd << 13; bedRnd ^= bedRnd >>> 7; bedRnd ^= bedRnd << 17;
+        double white = (bedRnd >> 11) / 4503599627370496.0;                                          // -1..1
+        bedNoiseLp += 0.25 * (white - bedNoiseLp);
+        x += ceil * (bass + 3.0 * bedNoiseLp * bedNoise);
+      }
+      x = ceil * Math.tanh(x / ceil * clipDrive);                                            // Limiter + soft clip
       int v = (int) (x * 32767.0); b.putShort(i * 2, (short) (v > 32767 ? 32767 : (v < -32768 ? -32768 : v)));
     }
   }
