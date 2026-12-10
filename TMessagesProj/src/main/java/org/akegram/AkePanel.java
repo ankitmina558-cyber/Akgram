@@ -52,18 +52,23 @@ public class AkePanel {
     {"Echo Mix", 0f, 1.5f, 0.5f, 22},
     {"Echo Delay (ms)", 40f, 800f, 220f, 23},
     {"Echo Feedback", 0f, 0.9f, 0.35f, 24},
-    {"Echo Volume Boost (dB)", 0f, 24f, 0f, 25}
+    {"Echo Volume Boost (dB)", 0f, 24f, 0f, 25},
+    {"BED Bass Level (dB) - nonstop bass", -60f, 0f, -8f, 27},
+    {"BED Bass Pitch (Hz)", 30f, 200f, 55f, 28},
+    {"BED Noise Level (dB) - nonstop heavy noise", -60f, 0f, -14f, 29}
   };
 
   // presets: {AkeFx index, value, index, value, ...}
-  static final String[] PRESET_NAMES = {"REF MATCH", "MAX LOUD", "CLEAR", "HEAVY", "ECHO BASS", "ULTRA"};
+  static final String[] PRESET_NAMES = {"REF MATCH", "MAX LOUD", "CLEAR", "HEAVY", "ECHO BASS", "ULTRA", "BATTLE", "BATTLE MAX"};
   static final float[][] PRESETS = {
     {1,30, 2,6, 10,-6, 15,2.5f, 8,-0.5f, 3,0.4f, 11,140, 6,0, 12,4, 13,9, 5,1, 7,2, 21,0},
     {1,40, 2,8, 10,-3.5f, 15,4, 8,-0.3f, 3,0.5f, 11,160, 6,-2, 12,3, 13,10, 5,0, 7,2, 21,0},
     {1,24, 2,4, 10,-9, 15,1.5f, 8,-2, 3,0.2f, 11,100, 6,2, 12,0, 13,3, 5,6, 7,5, 21,0},
     {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,8, 12,8, 13,5, 5,0, 7,0, 21,0},
     {1,32, 2,6, 10,-5, 15,3, 8,-0.5f, 3,0.5f, 11,80, 6,10, 12,8, 13,5, 5,0, 7,0, 21,1, 22,0.7f, 23,260, 24,0.45f, 25,3},
-    {1,50, 2,10, 10,-3, 15,5, 8,-0.2f, 3,0.6f, 11,150, 6,0, 12,4, 13,10, 5,0, 7,2, 14,10, 21,0}
+    {1,50, 2,10, 10,-3, 15,5, 8,-0.2f, 3,0.6f, 11,150, 6,0, 12,4, 13,10, 5,0, 7,2, 14,10, 21,0},
+    {1,45, 2,8, 10,-4, 15,4, 8,-0.3f, 3,0.5f, 11,120, 6,6, 12,6, 13,8, 5,0, 7,1, 26,1, 27,-8, 28,55, 29,-14},
+    {1,55, 2,10, 10,-3, 15,5, 8,-0.2f, 3,0.6f, 11,120, 6,8, 12,6, 13,10, 14,10, 5,0, 7,2, 26,1, 27,-3, 28,50, 29,-8}
   };
 
   static Context app;
@@ -126,6 +131,7 @@ public class AkePanel {
     AkeFx.set(AkeFx.ENABLED, on ? 1 : 0);
     for (Object[] s : S) AkeFx.set((Integer) s[4], sp.getFloat("p" + s[4], (Float) s[3]));
     AkeFx.set(AkeFx.ECHO_ON, sp.getFloat("p21", 0f));
+    AkeFx.set(AkeFx.BED_ON, sp.getFloat("p26", 0f));
     addBubble();
   }
 
@@ -228,6 +234,18 @@ public class AkePanel {
     vrow.addView(echo, new LinearLayout.LayoutParams(0, -2, 1.4f));
     root.addView(vrow);
 
+    final Button bed = new Button(app);
+    styleBed(bed);
+    bed.setOnClickListener(new View.OnClickListener() {
+      public void onClick(View v) {
+        boolean e = AkeFx.P[AkeFx.BED_ON] < 0.5f;
+        AkeFx.set(AkeFx.BED_ON, e ? 1 : 0);
+        sp.edit().putFloat("p26", e ? 1 : 0).apply();
+        styleBed(bed);
+      }
+    });
+    root.addView(bed);
+
     LinearLayout row = null;
     for (int k = 0; k < PRESET_NAMES.length; k++) {
       if (k % 3 == 0) { row = new LinearLayout(app); row.setOrientation(LinearLayout.HORIZONTAL); root.addView(row); }
@@ -303,6 +321,13 @@ public class AkePanel {
     b.setText("ECHO: " + (e ? "ON" : "OFF"));
     b.setTextColor(Color.WHITE);
     b.setBackground(box(e ? 0xFF6A1B9A : 0xFF444444, e ? 0xFFD05CFF : 0xFF888888, 12));
+  }
+
+  static void styleBed(Button b) {
+    boolean e = AkeFx.P[AkeFx.BED_ON] > 0.5f;
+    b.setText("NONSTOP BASS + NOISE: " + (e ? "ON" : "OFF"));
+    b.setTextColor(Color.WHITE);
+    b.setBackground(box(e ? 0xFFB71C1C : 0xFF444444, e ? 0xFFFF5252 : 0xFF888888, 12));
   }
 
   static void bumpGain(float d) {
